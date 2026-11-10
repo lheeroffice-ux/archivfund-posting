@@ -1,0 +1,64 @@
+name: Archivfund posten
+
+on:
+  schedule:
+    # 15 und 16 Uhr UTC = 17 Uhr deutscher Zeit im Sommer bzw. Winter. post.py prüft die Uhrzeit
+    # und postet höchstens einmal pro Tag.
+    - cron: "0 15 * * *"
+    - cron: "0 16 * * *"
+  workflow_dispatch:
+    inputs:
+      trocken:
+        description: "Nur testen (hochladen, aber NICHT veröffentlichen)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: posten
+  cancel-in-progress: false
+
+jobs:
+  posten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Warteschlange holen
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: queue
+          path: queue
+
+      - name: Log holen
+        uses: actions/checkout@v4
+        with:
+          ref: log
+          path: log
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Posten
+        env:
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          TROCKEN: ${{ github.event_name == 'workflow_dispatch' && inputs.trocken || false }}
+          MANUELL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: python post.py
+
+      - name: Log sichern
+        working-directory: log
+        run: |
+          git config user.name "archivfund-bot"
+          git config user.email "archivfund-bot@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Gepostet $(date -u +%F)"
+            git push origin HEAD:log
+          fi
