@@ -94,23 +94,33 @@ def main():
     print(f"Folge {meta['folge']} ({meta.get('variante')}), {video.stat().st_size / 1e6:.1f} MB"
           + (" [TROCKEN: wird nicht veröffentlicht]" if trocken else ""))
 
-    c = api("POST", f"{uid}/media", token, media_type="REELS", upload_type="resumable",
-            caption=caption, share_to_feed="true")
-    cid = c["id"]
-    st, inhalt = http(f"https://rupload.facebook.com/ig-api-upload/{VER}/{cid}", "POST", roh=video.read_bytes(),
-                      header={"Authorization": f"OAuth {token}", "offset": "0",
-                              "file_size": str(video.stat().st_size)}, timeout=600)
-    if st != 200:
-        print(f"Hinweis: Upload-Antwort {st} {inhalt[:150]!r}, prüfe Verarbeitungsstatus ...")
-    for _ in range(60):
-        s = api("GET", cid, token, fields="status_code,status")
-        if s.get("status_code") == "FINISHED":
+    # Metas Upload-Server lehnt etwa jeden zweiten Upload zufällig ab ("ProcessingFailedError", 400);
+    # dieselbe Datei geht beim nächsten Versuch durch. Deshalb bis zu 4 Versuche mit neuem Container.
+    cid = None
+    groesse = video.stat().st_size
+    for versuch in range(1, 5):
+        kandidat = api("POST", f"{uid}/media", token, media_type="REELS", upload_type="resumable",
+                       caption=caption, share_to_feed="true")["id"]
+        st, inhalt = http(f"https://rupload.facebook.com/ig-api-upload/{VER}/{kandidat}", "POST",
+                          roh=video.read_bytes(), timeout=600,
+                          header={"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(groesse),
+                                  "Content-Type": "application/octet-stream"})
+        ok = st == 200
+        print(f"Versuch {versuch}: Upload {'ok' if ok else f'abgelehnt ({st})'}")
+        for _ in range(60 if ok else 9):
+            s = api("GET", kandidat, token, fields="status_code,status")
+            if s.get("status_code") == "FINISHED":
+                cid = kandidat
+                break
+            if s.get("status_code") in ("ERROR", "EXPIRED"):
+                print(f"Verarbeitung fehlgeschlagen: {s.get('status')}")
+                break
+            time.sleep(10)
+        if cid:
             break
-        if s.get("status_code") in ("ERROR", "EXPIRED"):
-            sys.exit(f"Verarbeitung fehlgeschlagen: {s}")
-        time.sleep(10)
-    else:
-        sys.exit("Zeitüberschreitung bei der Verarbeitung.")
+        time.sleep(15)
+    if not cid:
+        sys.exit("Upload nach 4 Versuchen nicht geklappt.")
 
     if trocken:
         print("Upload und Verarbeitung ok. TROCKEN: media_publish nicht aufgerufen, nichts veröffentlicht.")
