@@ -94,8 +94,9 @@ def main():
     print(f"Folge {meta['folge']} ({meta.get('variante')}), {video.stat().st_size / 1e6:.1f} MB"
           + (" [TROCKEN: wird nicht veröffentlicht]" if trocken else ""))
 
-    # Metas Upload-Server lehnt etwa jeden zweiten Upload zufällig ab ("ProcessingFailedError", 400);
-    # dieselbe Datei geht beim nächsten Versuch durch. Deshalb bis zu 4 Versuche mit neuem Container.
+    # Metas Upload-Server meldet oft "ProcessingFailedError" (400), verarbeitet das Video aber trotzdem
+    # (am 12.11. so passiert). Deshalb auch nach einer Ablehnung bis 5 min auf FINISHED warten und erst
+    # dann einen neuen Container versuchen, höchstens 4-mal.
     cid = None
     groesse = video.stat().st_size
     for versuch in range(1, 5):
@@ -107,7 +108,9 @@ def main():
                                   "Content-Type": "application/octet-stream"})
         ok = st == 200
         print(f"Versuch {versuch}: Upload {'ok' if ok else f'abgelehnt ({st})'}")
-        for _ in range(60 if ok else 9):
+        if not ok:
+            print(f"  Antwort: {inhalt[:300]!r}")
+        for _ in range(60 if ok else 30):
             s = api("GET", kandidat, token, fields="status_code,status")
             if s.get("status_code") == "FINISHED":
                 cid = kandidat

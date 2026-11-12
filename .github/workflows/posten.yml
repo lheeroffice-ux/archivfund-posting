@@ -2,10 +2,10 @@ name: Archivfund posten
 
 on:
   schedule:
-    # 15 und 16 Uhr UTC = 17 Uhr deutscher Zeit im Sommer bzw. Winter. post.py prüft die Uhrzeit
-    # und postet höchstens einmal pro Tag.
-    - cron: "0 15 * * *"
-    - cron: "0 16 * * *"
+    # Stündlich zwischen 15 und 21 Uhr UTC (Minute 7, weil GitHub zur vollen Stunde oft Läufe verschluckt).
+    # GitHub startet geplante Läufe unzuverlässig (11.11. fünf Stunden zu spät, 12.11. gar nicht), deshalb
+    # mehrere Chancen. post.py postet erst ab 17 Uhr deutscher Zeit und höchstens einmal pro Tag.
+    - cron: "7 15-21 * * *"
   workflow_dispatch:
     inputs:
       trocken:
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   posten:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
