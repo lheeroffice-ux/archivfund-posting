@@ -53,6 +53,16 @@ def api(methode, pfad, token, **daten):
     return d
 
 
+def kern(text):
+    """Erste 80 Zeichen der Caption ohne Leerraum-Unterschiede, zum Wiedererkennen auch bei kleinen Änderungen."""
+    return " ".join((text or "").split())[:80].lower()
+
+
+def captions_auf_instagram(uid, token):
+    d = api("GET", f"{uid}/media", token, fields="caption", limit="25")
+    return {kern(m.get("caption")) for m in d.get("data", []) if m.get("caption")}
+
+
 def heute_schon_auf_instagram(uid, token, heute, caption):
     """Fragt Instagram selbst, ob heute (deutsche Zeit) schon ein Beitrag online ist oder dieselbe Caption.
 
@@ -92,12 +102,18 @@ def main():
 
     erledigt = {e["folge"] for e in alle}
     kandidaten = sorted(p for p in QUEUE.glob("*/meta.json")) if QUEUE.is_dir() else []
+    # Folgen, die Lucas schon von Hand (z. B. in der Instagram-App eingeplant) gepostet hat, überspringen
+    online = captions_auf_instagram(uid, token)
     folge = None
     for m in kandidaten:
         meta = json.loads(m.read_text(encoding="utf-8"))
-        if meta["folge"] not in erledigt and not (m.parent / "STOPP.txt").exists():
-            folge = (m.parent, meta)
-            break
+        if meta["folge"] in erledigt or (m.parent / "STOPP.txt").exists():
+            continue
+        if kern((m.parent / "caption.txt").read_text(encoding="utf-8")) in online:
+            print(f"{meta['folge']} ist schon auf Instagram (gleiche Caption), übersprungen.")
+            continue
+        folge = (m.parent, meta)
+        break
     if not folge:
         # Fehlercode -> GitHub schickt eine Mail, damit Lucas merkt, dass der Vorrat leer ist
         sys.exit("Vorrat leer: keine fertige Folge in der Warteschlange. PC einschalten, damit neue produziert werden.")
