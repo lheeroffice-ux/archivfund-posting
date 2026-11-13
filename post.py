@@ -53,6 +53,20 @@ def api(methode, pfad, token, **daten):
     return d
 
 
+def heute_schon_auf_instagram(uid, token, heute, caption):
+    """Fragt Instagram selbst, ob heute (deutsche Zeit) schon ein Beitrag online ist oder dieselbe Caption.
+
+    Schutz gegen Doppelposts: Am 12.11. lief ein verspäteter GitHub-Lauf parallel zum Post vom PC und
+    kannte dessen Eintrag noch nicht. Die eigenen Logs reichen deshalb nicht, Instagram ist die Wahrheit.
+    """
+    d = api("GET", f"{uid}/media", token, fields="caption,timestamp,permalink", limit="10")
+    for m in d.get("data", []):
+        zeit = datetime.strptime(m["timestamp"], "%Y-%m-%dT%H:%M:%S%z").astimezone(ZoneInfo("Europe/Berlin"))
+        if zeit.date().isoformat() == heute or (m.get("caption") or "").strip() == caption.strip():
+            return m.get("permalink") or m.get("id")
+    return None
+
+
 def main():
     token = os.environ.get("IG_ACCESS_TOKEN", "").strip()
     uid = os.environ.get("IG_USER_ID", "").strip()
@@ -91,6 +105,10 @@ def main():
     ordner, meta = folge
     video = ordner / "folge.mp4"
     caption = (ordner / "caption.txt").read_text(encoding="utf-8")
+    schon = heute_schon_auf_instagram(uid, token, heute, caption)
+    if schon:
+        print(f"Nicht gepostet: heute ist schon etwas online bzw. dieselbe Caption existiert ({schon}).")
+        return
     print(f"Folge {meta['folge']} ({meta.get('variante')}), {video.stat().st_size / 1e6:.1f} MB"
           + (" [TROCKEN: wird nicht veröffentlicht]" if trocken else ""))
 
@@ -127,6 +145,11 @@ def main():
 
     if trocken:
         print("Upload und Verarbeitung ok. TROCKEN: media_publish nicht aufgerufen, nichts veröffentlicht.")
+        return
+    # Der Upload dauert Minuten, in der Zeit kann woanders gepostet worden sein: direkt davor nochmal prüfen.
+    schon = heute_schon_auf_instagram(uid, token, heute, caption)
+    if schon:
+        print(f"Nicht veröffentlicht: inzwischen ist heute schon etwas online ({schon}).")
         return
     m = api("POST", f"{uid}/media_publish", token, creation_id=cid)
     info = api("GET", m["id"], token, fields="permalink,timestamp")
