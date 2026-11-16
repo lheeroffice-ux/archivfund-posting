@@ -69,10 +69,13 @@ def heute_schon_auf_instagram(uid, token, heute, caption):
     Schutz gegen Doppelposts: Am 12.11. lief ein verspäteter GitHub-Lauf parallel zum Post vom PC und
     kannte dessen Eintrag noch nicht. Die eigenen Logs reichen deshalb nicht, Instagram ist die Wahrheit.
     """
-    d = api("GET", f"{uid}/media", token, fields="caption,timestamp,permalink", limit="10")
+    d = api("GET", f"{uid}/media", token, fields="caption,timestamp,permalink,media_type,media_product_type",
+            limit="15")
     for m in d.get("data", []):
         zeit = datetime.strptime(m["timestamp"], "%Y-%m-%dT%H:%M:%S%z").astimezone(ZoneInfo("Europe/Berlin"))
-        if zeit.date().isoformat() == heute or (m.get("caption") or "").strip() == caption.strip():
+        # nur Reels zählen fürs Tageslimit, ein Karussell am selben Tag ist erlaubt (seit 16.11.)
+        reel = m.get("media_product_type") == "REELS" or m.get("media_type") == "VIDEO"
+        if (zeit.date().isoformat() == heute and reel) or (m.get("caption") or "").strip() == caption.strip():
             return m.get("permalink") or m.get("id")
     return None
 
