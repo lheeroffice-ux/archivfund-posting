@@ -24,6 +24,7 @@ QUEUE = Path("queue")
 LOG = Path("log") / "gepostet.json"
 VER = "v23.0"
 POST_STUNDE = 17
+VORLAUF_AB = 30   # Upload ab 16:30, veröffentlicht wird um 17:00
 
 
 def http(url, methode="GET", daten=None, roh=None, header=None, timeout=120):
@@ -80,6 +81,19 @@ def heute_schon_auf_instagram(uid, token, heute, caption):
     return None
 
 
+
+def warte_bis_post_zeit():
+    """Hochgeladen wird ab 16:30 (Metas Upload lehnt oft zufällig ab, jeder Fehlversuch kostet Minuten),
+    veröffentlicht erst um Punkt 17 Uhr deutscher Zeit (seit 17.11.)."""
+    while True:
+        jetzt = datetime.now(ZoneInfo("Europe/Berlin"))
+        if jetzt.hour >= POST_STUNDE:
+            return
+        rest = (jetzt.replace(hour=POST_STUNDE, minute=0, second=0, microsecond=0) - jetzt).total_seconds()
+        print(f"Fertig verarbeitet, warte bis {POST_STUNDE}:00 Uhr ({rest / 60:.0f} min).", flush=True)
+        time.sleep(min(rest + 1, 60))
+
+
 def main():
     token = os.environ.get("IG_ACCESS_TOKEN", "").strip()
     uid = os.environ.get("IG_USER_ID", "").strip()
@@ -96,7 +110,7 @@ def main():
     heute = jetzt.date().isoformat()
     alle = log + lokal
     if not manuell:
-        if jetzt.hour < POST_STUNDE:
+        if (jetzt.hour, jetzt.minute) < (POST_STUNDE - 1, VORLAUF_AB):
             print(f"{jetzt:%H:%M} Uhr in Deutschland, gepostet wird ab {POST_STUNDE} Uhr.")
             return
         if any(e.get("datum_berlin") == heute or str(e.get("datum", "")).startswith(heute) for e in alle):
@@ -168,6 +182,8 @@ def main():
         print("Upload und Verarbeitung ok. TROCKEN: media_publish nicht aufgerufen, nichts veröffentlicht.")
         return
     # Der Upload dauert Minuten, in der Zeit kann woanders gepostet worden sein: direkt davor nochmal prüfen.
+    if not manuell:
+        warte_bis_post_zeit()
     schon = heute_schon_auf_instagram(uid, token, heute, caption)
     if schon:
         print(f"Nicht veröffentlicht: inzwischen ist heute schon etwas online ({schon}).")

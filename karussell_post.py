@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from post import POST_STUNDE, api, kern
+from post import POST_STUNDE, VORLAUF_AB, api, kern
 
 QUEUE = Path("queue") / "posts"
 LOKAL = Path("queue") / "gepostet_posts_lokal.json"
@@ -44,6 +44,19 @@ def heute_karussell_oder_caption(uid, token, heute, caption=None):
     return None
 
 
+
+def warte_bis_post_zeit():
+    """Hochgeladen wird ab 16:30 (Metas Upload lehnt oft zufällig ab, jeder Fehlversuch kostet Minuten),
+    veröffentlicht erst um Punkt 17 Uhr deutscher Zeit (seit 17.11.)."""
+    while True:
+        jetzt = datetime.now(ZoneInfo("Europe/Berlin"))
+        if jetzt.hour >= POST_STUNDE:
+            return
+        rest = (jetzt.replace(hour=POST_STUNDE, minute=0, second=0, microsecond=0) - jetzt).total_seconds()
+        print(f"Fertig verarbeitet, warte bis {POST_STUNDE}:00 Uhr ({rest / 60:.0f} min).", flush=True)
+        time.sleep(min(rest + 1, 60))
+
+
 def main():
     token = os.environ.get("IG_ACCESS_TOKEN", "").strip()
     uid = os.environ.get("IG_USER_ID", "").strip()
@@ -53,7 +66,7 @@ def main():
         sys.exit("Secrets IG_ACCESS_TOKEN / IG_USER_ID fehlen.")
     jetzt = datetime.now(ZoneInfo("Europe/Berlin"))
     heute = jetzt.date().isoformat()
-    if not manuell and jetzt.hour < POST_STUNDE:
+    if not manuell and (jetzt.hour, jetzt.minute) < (POST_STUNDE - 1, VORLAUF_AB):
         print(f"{jetzt:%H:%M} Uhr in Deutschland, Karussells ab {POST_STUNDE} Uhr.")
         return
     log = json.loads(LOG.read_text(encoding="utf-8")) if LOG.is_file() else []
@@ -93,6 +106,8 @@ def main():
     if trocken:
         print("TROCKEN: verarbeitet, nicht veröffentlicht.")
         return
+    if not manuell:
+        warte_bis_post_zeit()
     schon = heute_karussell_oder_caption(uid, token, heute)
     if schon:
         print(f"Nicht veröffentlicht: inzwischen ist heute schon ein Karussell online ({schon}).")
