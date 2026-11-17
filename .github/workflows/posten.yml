@@ -6,6 +6,11 @@ on:
     # GitHub startet geplante Läufe unzuverlässig (11.11. fünf Stunden zu spät, 12.11. gar nicht), deshalb
     # mehrere Chancen. post.py postet erst ab 17 Uhr deutscher Zeit und höchstens einmal pro Tag.
     - cron: "7 15-21 * * *"
+  # Pünktlicher Auslöser (seit 17.11.): Eine Claude-Cloud-Routine pusht täglich um 17 Uhr deutscher Zeit
+  # einen Zeitstempel auf einen claude/-Branch. GitHubs eigener Zeitplan oben startet oft Stunden zu spät.
+  push:
+    branches:
+      - "claude/**"
   workflow_dispatch:
     inputs:
       trocken:
@@ -25,7 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # immer den Code von main, auch wenn ein claude/-Branch den Lauf ausgelöst hat
       - uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Warteschlange holen
         uses: actions/checkout@v4
