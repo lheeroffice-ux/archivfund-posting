@@ -137,8 +137,10 @@ def main():
     cid = None
     groesse = video.stat().st_size
     for versuch in range(1, 5):
+        # Titelbild (seit 17.11.): sonst zeigt das Profil nur schwarze Kacheln (Video blendet aus Schwarz ein)
+        extra = {"cover_url": meta["cover_url"]} if meta.get("cover_url") else {}
         kandidat = api("POST", f"{uid}/media", token, media_type="REELS", upload_type="resumable",
-                       caption=caption, share_to_feed="true")["id"]
+                       caption=caption, share_to_feed="true", **extra)["id"]
         st, inhalt = http(f"https://rupload.facebook.com/ig-api-upload/{VER}/{kandidat}", "POST",
                           roh=video.read_bytes(), timeout=600,
                           header={"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(groesse),
